@@ -202,6 +202,94 @@ describe.skipIf(!HOST)('postgres plugin against a real server', () => {
     expect(psql(COPY(RESERVED), 'SELECT sum(v) FROM t')).toBe('6'); // replaced, even with the copy open
   });
 
+  it('copies owners, grants, memberships and database privileges, unless the run says not to', async () => {
+    const PERM = `mb_perm_${SUFFIX}`;
+    const API = `mb_api_${SUFFIX}`;
+    const READERS = `mb_readers_${SUFFIX}`;
+    const copy = COPY(PERM);
+    const cleanup = () => {
+      for (const name of [PERM, copy]) {
+        psql('postgres', `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      }
+      for (const role of [API, READERS]) {
+        psql('postgres', `DROP ROLE IF EXISTS "${role}"`);
+      }
+    };
+    cleanup();
+    try {
+      psql('postgres', `CREATE ROLE "${READERS}" NOLOGIN`);
+      psql('postgres', `CREATE ROLE "${API}" LOGIN`);
+      psql('postgres', `GRANT "${READERS}" TO "${API}"`);
+      psql('postgres', `CREATE DATABASE "${PERM}"`);
+      psql(
+        PERM,
+        `CREATE TABLE orders (id int);
+        CREATE FUNCTION add_one(i int) RETURNS int LANGUAGE sql AS 'SELECT i + 1';
+        ALTER TABLE orders OWNER TO "${API}";
+        GRANT SELECT, INSERT, UPDATE ON orders TO "${API}";
+        GRANT SELECT ON orders TO "${READERS}";
+        REVOKE EXECUTE ON FUNCTION add_one(int) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION add_one(int) TO "${API}";`,
+      );
+      psql(
+        'postgres',
+        `REVOKE CONNECT ON DATABASE "${PERM}" FROM PUBLIC;
+        GRANT CONNECT ON DATABASE "${PERM}" TO "${API}"`,
+      );
+
+      const { s, source, target } = await setup();
+      const selection = [{ source: PERM, target: copy }];
+      const run = await s.start.execute(
+        new StartRunCommand(source.id, target.id, selection, false),
+      );
+      expect(run).toMatchObject({
+        copyPermissions: true,
+        missingRoles: 'create',
+      });
+      await runReplication(s.deps, run.id, new AbortController().signal);
+      expect((await s.runs.find(run.id))!.status).toBe('succeeded');
+
+      const can = (sql: string) => psql(copy, `SELECT ${sql}`);
+      expect(can(`has_table_privilege('${API}', 'orders', 'INSERT')`)).toBe(
+        't',
+      );
+      expect(can(`has_table_privilege('${READERS}', 'orders', 'INSERT')`)).toBe(
+        'f',
+      );
+      expect(can(`has_table_privilege('${READERS}', 'orders', 'SELECT')`)).toBe(
+        't',
+      );
+      expect(
+        can(`has_function_privilege('${API}', 'add_one(int)', 'EXECUTE')`),
+      ).toBe('t');
+      expect(can(`pg_has_role('${API}', '${READERS}', 'member')`)).toBe('t');
+      expect(
+        can(`(SELECT tableowner FROM pg_tables WHERE tablename = 'orders')`),
+      ).toBe(API);
+      expect(
+        can(`has_database_privilege('${API}', '${copy}', 'CONNECT')`),
+      ).toBe('t');
+      expect(
+        can(`has_database_privilege('${READERS}', '${copy}', 'CONNECT')`),
+      ).toBe('f');
+
+      // Without permissions the copy is the data only, owned by whoever ran the copy.
+      const plain = await s.start.execute(
+        new StartRunCommand(source.id, target.id, selection, true, false),
+      );
+      await runReplication(s.deps, plain.id, new AbortController().signal);
+      expect((await s.runs.find(plain.id))!.status).toBe('succeeded');
+      expect(can(`has_table_privilege('${API}', 'orders', 'INSERT')`)).toBe(
+        'f',
+      );
+      expect(
+        can(`(SELECT tableowner FROM pg_tables WHERE tablename = 'orders')`),
+      ).not.toBe(API);
+    } finally {
+      cleanup();
+    }
+  }, 60_000);
+
   it('says what is wrong when the Docker client is chosen but Docker is not running', async () => {
     // Make Docker unreachable on every machine: a CI runner has a running daemon, a laptop may not.
     const before = process.env['DOCKER_HOST'];

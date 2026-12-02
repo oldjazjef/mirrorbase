@@ -24,6 +24,7 @@ const plugin = (id: string, multi: boolean): Plugin => ({
     canBeTarget: true,
     multipleDatabases: multi,
     dockerDiscovery: false,
+    permissions: id.startsWith('postgres'),
   },
   fields: [],
   dumpFormat: `${id}@1`,
@@ -53,6 +54,8 @@ const run = (over: Partial<Run> = {}): Run => ({
   targetPluginId: 'postgres',
   strategy: 'native',
   replaceExisting: false,
+  copyPermissions: true,
+  missingRoles: 'create',
   databases: [],
   error: null,
   createdAt: '2026-10-09T10:00:00Z',
@@ -241,6 +244,8 @@ describe('ReplicatePageService', () => {
         targetId: 'pg2',
         databases: [{ source: 'shop', target: 'shop_copy' }],
         replaceExisting: false,
+        copyPermissions: true,
+        missingRoles: 'create',
       },
     ]);
     expect(service.run()?.status).toBe('queued');
@@ -254,6 +259,29 @@ describe('ReplicatePageService', () => {
 
     await vi.advanceTimersByTimeAsync(5000);
     expect(runs.get).toHaveBeenCalledTimes(1); // polling stopped with the run
+  });
+
+  it('sends the permission choices, and never asks for them when a side cannot carry them', async () => {
+    const { service, runs } = setup();
+    service.choose('source', 'pg1');
+    service.choose('target', 'pg2');
+    await flush();
+    expect(service.permissionsSupported()).toBe(true);
+    service.toggle('shop');
+    service.copyPermissions.set(false);
+    service.missingRoles.set('warn');
+    await service.start();
+    expect(runs.started[0]).toMatchObject({
+      copyPermissions: false,
+      missingRoles: 'warn',
+    });
+
+    service.choose('source', 'lite');
+    await flush();
+    expect(service.permissionsSupported()).toBe(false);
+    service.copyPermissions.set(true);
+    await service.start();
+    expect(runs.started.at(-1)?.copyPermissions).toBe(false);
   });
 
   it('asks before replacing: nothing starts until the person confirms', async () => {

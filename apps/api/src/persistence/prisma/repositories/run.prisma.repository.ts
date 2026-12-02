@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Run as Row } from '../../../generated/prisma/client';
 import type {
+  MissingRoles,
   NewRun,
   Run,
   RunDatabase,
@@ -24,6 +25,8 @@ function toDomain(row: Row): Run {
     targetPluginId: row.targetPluginId,
     strategy: row.strategy as RunStrategy,
     replaceExisting: row.replaceExisting,
+    copyPermissions: row.copyPermissions,
+    missingRoles: row.missingRoles as MissingRoles,
     databases: parseArray<RunDatabase>(row.databases),
     error: row.error,
     createdAt: iso(row.createdAt),
@@ -49,6 +52,8 @@ export class RunPrismaRepository extends RunRepositoryPort {
         targetPluginId: input.targetPluginId,
         strategy: input.strategy,
         replaceExisting: input.replaceExisting,
+        copyPermissions: input.copyPermissions,
+        missingRoles: input.missingRoles,
         databases: JSON.stringify(input.databases),
       },
     });

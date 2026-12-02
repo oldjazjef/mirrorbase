@@ -16,6 +16,7 @@ import { LogService } from '../../logs/log.service';
 import { PluginRegistry } from '../../plugins/plugin-registry';
 import {
   isActive,
+  type MissingRoles,
   type Run,
   type RunDatabase,
   sameEndpoint,
@@ -37,6 +38,8 @@ export class StartRunCommand {
     readonly targetId: string,
     readonly databases: readonly DatabaseSelection[],
     readonly replaceExisting: boolean,
+    readonly copyPermissions = true,
+    readonly missingRoles: MissingRoles = 'create',
   ) {}
 }
 
@@ -130,6 +133,8 @@ export class StartRunHandler implements ICommandHandler<StartRunCommand, Run> {
       targetPluginId: target.pluginId,
       strategy: plan.kind,
       replaceExisting: command.replaceExisting,
+      copyPermissions: command.copyPermissions,
+      missingRoles: command.missingRoles,
       databases,
     });
     this.logs

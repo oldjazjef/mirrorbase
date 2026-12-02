@@ -43,6 +43,7 @@ class CapabilitiesDto {
   @ApiProperty() canBeTarget!: boolean;
   @ApiProperty() multipleDatabases!: boolean;
   @ApiProperty() dockerDiscovery!: boolean;
+  @ApiProperty() permissions!: boolean;
 }
 
 export class PluginDto {
@@ -65,7 +66,10 @@ export class PluginDto {
       description: plugin.description,
       version: plugin.version,
       icon: plugin.icon,
-      capabilities: { ...plugin.capabilities },
+      capabilities: {
+        ...plugin.capabilities,
+        permissions: plugin.capabilities.permissions ?? false,
+      },
       fields: plugin.connectionFields.map(toFieldDto),
       dumpFormat: plugin.dumpFormat,
     });

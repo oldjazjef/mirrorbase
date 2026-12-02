@@ -1,4 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -415,5 +421,133 @@ describe('a Docker daemon that is not running', () => {
       code: 'clientToolsMissing',
       message: 'Docker is not running',
     });
+  });
+});
+
+describe('postgres plugin: permissions', () => {
+  const SNAPSHOT = {
+    roles: ['api', 'readers'],
+    memberships: [{ role: 'readers', member: 'api' }],
+    owner: 'api',
+    grants: [{ grantee: 'api', privilege: 'CONNECT', grantable: false }],
+  };
+  const scripts: string[] = [];
+  let tmp: string;
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'mb-pg-perm-'));
+  });
+  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+  /** Fake psql: answers the snapshot query and the role lookup, and records every script it runs. */
+  function host(existingRoles: string[]) {
+    scripts.length = 0;
+    return createFakeHost((spec) => {
+      if (spec.command === 'pg_dump' && spec.args.includes('-f')) {
+        writeFileSync(spec.args[spec.args.indexOf('-f') + 1]!, '-- dump\n');
+      }
+      const sql = spec.args.find((a) => /^(SELECT|WITH)/.test(a)) ?? '';
+      if (sql.startsWith('WITH RECURSIVE')) {
+        return { stdout: JSON.stringify(SNAPSHOT) + '\n' };
+      }
+      if (sql.includes('FROM pg_roles')) {
+        return { stdout: existingRoles.join('\n') + '\n' };
+      }
+      if (spec.command === 'psql' && spec.args.includes('-f')) {
+        const file = spec.args[spec.args.indexOf('-f') + 1]!;
+        if (!file.endsWith('shop.sql')) {
+          const script = readFileSync(file, 'utf8');
+          scripts.push(script);
+          // A created role exists from now on.
+          for (const match of script.matchAll(/CREATE ROLE "([^"]+)"/g)) {
+            existingRoles.push(match[1]!);
+          }
+        }
+      }
+      return undefined;
+    });
+  }
+
+  async function dumped(copyPermissions: boolean) {
+    const h = host([]);
+    const artifact = await postgresPlugin.dump(h, connection(), {
+      database: 'shop',
+      outputDir: tmp,
+      copyPermissions,
+    });
+    return { h, artifact };
+  }
+
+  it('keeps owners and grants in the dump and stores a snapshot', async () => {
+    const { h, artifact } = await dumped(true);
+    const dump = h.commands.find(
+      (c) => c.command === 'pg_dump' && c.args.includes('-f'),
+    )!;
+    expect(dump.args).not.toContain('--no-owner');
+    expect(dump.args).not.toContain('--no-acl');
+    expect(
+      JSON.parse(readFileSync(`${artifact.file}.permissions.json`, 'utf8')),
+    ).toEqual(SNAPSHOT);
+  });
+
+  it('strips owners and grants when the run does not copy permissions', async () => {
+    const { h, artifact } = await dumped(false);
+    const dump = h.commands.find(
+      (c) => c.command === 'pg_dump' && c.args.includes('-f'),
+    )!;
+    expect(dump.args).toEqual(
+      expect.arrayContaining(['--no-owner', '--no-acl']),
+    );
+    expect(existsSync(`${artifact.file}.permissions.json`)).toBe(false);
+  });
+
+  it('creates missing roles without login and applies memberships and database grants', async () => {
+    const { artifact } = await dumped(true);
+    const h = host(['api']); // "readers" is missing on the target
+    const result = await postgresPlugin.restore(h, connection(), {
+      database: 'shop_copy',
+      artifact,
+      replaceExisting: false,
+      copyPermissions: true,
+      missingRoles: 'create',
+    });
+    const all = scripts.join('\n');
+    expect(all).toContain('CREATE ROLE "readers" NOLOGIN;');
+    expect(all).not.toContain('CREATE ROLE "api"');
+    expect(all).not.toMatch(/PASSWORD|SUPERUSER/);
+    expect(all).toContain('ALTER DATABASE "shop_copy" OWNER TO "api";');
+    expect(all).toContain('GRANT CONNECT ON DATABASE "shop_copy" TO "api";');
+    expect(result.warnings).toBe(0);
+    expect(existsSync(`${artifact.file}.permissions.json`)).toBe(false);
+  });
+
+  it('only warns about a missing role when asked to, and leaves its grants out', async () => {
+    const { artifact } = await dumped(true);
+    const h = host(['api']);
+    const result = await postgresPlugin.restore(h, connection(), {
+      database: 'shop_copy',
+      artifact,
+      replaceExisting: false,
+      copyPermissions: true,
+      missingRoles: 'warn',
+    });
+    const all = scripts.join('\n');
+    expect(all).not.toContain('CREATE ROLE');
+    expect(all).not.toContain('GRANT "readers"');
+    expect(h.logs.map((l) => l.message).join('\n')).toMatch(
+      /Roles missing on the target.*readers/,
+    );
+    expect(result.warnings).toBe(1);
+  });
+
+  it('leaves permissions alone when the run does not copy them', async () => {
+    const { artifact } = await dumped(false);
+    const h = host([]);
+    await postgresPlugin.restore(h, connection(), {
+      database: 'shop_copy',
+      artifact,
+      replaceExisting: false,
+      copyPermissions: false,
+    });
+    expect(scripts).toEqual([]);
   });
 });

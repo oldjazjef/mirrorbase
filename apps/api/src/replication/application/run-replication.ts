@@ -131,6 +131,7 @@ export async function runReplication(
         const artifact = await sourcePlugin.dump(host, sourceConnection, {
           database: database.source,
           outputDir: workDir,
+          copyPermissions: run.copyPermissions,
         });
         dumpFile = artifact.file;
         log.write(
@@ -145,6 +146,8 @@ export async function runReplication(
           database: database.target,
           artifact,
           replaceExisting: run.replaceExisting,
+          copyPermissions: run.copyPermissions,
+          missingRoles: run.missingRoles,
         });
         await setDatabase(index, {
           status: 'done',

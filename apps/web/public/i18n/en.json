@@ -260,6 +260,11 @@
     "startButton": "Copy {{count}} database(s)",
     "replaceExisting": "Replace databases that already exist on the target",
     "replaceHint": "Without this, a database that exists already is skipped with an error.",
+    "copyPermissions": "Copy permissions (owners, grants, role memberships)",
+    "copyPermissionsHint": "The target then behaves like the source for every user. Passwords are never copied.",
+    "missingRoles": "A role the source uses is missing on the target",
+    "missingRolesCreate": "Create it (no login, no password)",
+    "missingRolesWarn": "Only warn, do not copy its permissions",
     "viewLog": "View the log",
     "startFailed": "The run could not be started",
     "cancelFailed": "The run could not be cancelled",
@@ -459,7 +464,8 @@
         },
         "tips": {
           "sameType": "Source and target must be the same kind of database (PostgreSQL or SQLite, local or in Docker).",
-          "overwrite": "Tick “Replace databases that already exist on the target” only when you want the target replaced."
+          "overwrite": "Tick “Replace databases that already exist on the target” only when you want the target replaced.",
+          "permissions": "“Copy permissions” brings owners, grants and role memberships to the target (PostgreSQL). A role that is missing there is created without login and password, or only reported, as you choose."
         }
       },
       "docker": {

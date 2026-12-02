@@ -61,6 +61,7 @@ export function memoryPlugin(
       canBeTarget: true,
       multipleDatabases: true,
       dockerDiscovery: false,
+      permissions: true,
     },
     connectionFields: [
       { key: 'host', type: 'text', label: { en: 'Host' }, required: true },

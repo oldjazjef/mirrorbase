@@ -16,7 +16,16 @@ export interface PluginCapabilities {
   readonly multipleDatabases: boolean;
   /** Implements `discoverDocker`. */
   readonly dockerDiscovery: boolean;
+  /**
+   * Can carry owners, grants and role memberships from the source to the target
+   * (`copyPermissions` of the dump and restore requests). Absent = no.
+   */
+  readonly permissions?: boolean;
 }
+
+/** What to do with a role the source uses that does not exist on the target. */
+export const MISSING_ROLE_MODES = ['create', 'warn'] as const;
+export type MissingRoles = (typeof MISSING_ROLE_MODES)[number];
 
 export interface TestResult {
   readonly ok: boolean;
@@ -38,6 +47,8 @@ export interface DumpRequest {
   readonly database: string;
   /** A directory the plugin may write into (`HostContext.workDir()`). */
   readonly outputDir: string;
+  /** Keep owners, grants and role memberships in the dump. Plugins without them ignore it. */
+  readonly copyPermissions?: boolean;
 }
 
 /** What a dump produced: opaque to the app, handed back to `restore` of a compatible plugin. */
@@ -55,6 +66,10 @@ export interface RestoreRequest {
   readonly artifact: DumpArtifact;
   /** Drop an existing database of that name first. The app only sets it after confirmation. */
   readonly replaceExisting: boolean;
+  /** Re-apply the owners, grants and memberships the dump carries. Same value as the dump got. */
+  readonly copyPermissions?: boolean;
+  /** Roles the dump needs but the target lacks: `create` them (no login, no password) or `warn`. */
+  readonly missingRoles?: MissingRoles;
 }
 
 export interface RestoreResult {
