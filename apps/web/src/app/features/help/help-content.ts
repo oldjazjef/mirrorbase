@@ -34,7 +34,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   {
     id: 'replicate',
     steps: ['pickSource', 'pickTarget', 'start', 'cancel'],
-    tips: ['sameType', 'overwrite'],
+    tips: ['sameType', 'overwrite', 'permissions'],
     links: [{ id: 'replicate', path: '/app/replicate' }],
   },
   {

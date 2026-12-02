@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -17,6 +18,8 @@ import {
 import {
   DATABASE_STATUSES,
   type DatabaseStatus,
+  MISSING_ROLE_MODES,
+  type MissingRoles,
   RUN_STATUSES,
   type Run,
   type RunDatabase,
@@ -51,6 +54,8 @@ export class RunDto {
   @ApiProperty() targetPluginId!: string;
   @ApiProperty({ enum: ['native', 'interchange'] }) strategy!: RunStrategy;
   @ApiProperty() replaceExisting!: boolean;
+  @ApiProperty() copyPermissions!: boolean;
+  @ApiProperty({ enum: MISSING_ROLE_MODES }) missingRoles!: MissingRoles;
   @ApiProperty({ type: [RunDatabaseDto] }) databases!: RunDatabaseDto[];
   @ApiProperty({ type: String, nullable: true }) error!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
@@ -106,6 +111,25 @@ export class StartRunDto {
   })
   @IsBoolean()
   replaceExisting!: boolean;
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'Copy owners, grants and role memberships along with the data (databases that have them).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  copyPermissions?: boolean;
+
+  @ApiPropertyOptional({
+    enum: MISSING_ROLE_MODES,
+    default: 'create',
+    description:
+      'A role the source uses that does not exist on the target: create it (no login, no password) or only warn.',
+  })
+  @IsOptional()
+  @IsIn(MISSING_ROLE_MODES)
+  missingRoles?: MissingRoles;
 }
 
 export class ListRunsQuery {

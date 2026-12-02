@@ -48,6 +48,7 @@ export interface PluginCapabilities {
   readonly canBeTarget: boolean;
   readonly multipleDatabases: boolean;
   readonly dockerDiscovery: boolean;
+  readonly permissions: boolean;
 }
 
 export interface Plugin {
@@ -216,6 +217,8 @@ export interface Run {
   readonly targetPluginId: string;
   readonly strategy: 'native' | 'interchange';
   readonly replaceExisting: boolean;
+  readonly copyPermissions: boolean;
+  readonly missingRoles: MissingRoles;
   readonly databases: readonly RunDatabase[];
   readonly error: string | null;
   readonly createdAt: string;
@@ -223,11 +226,16 @@ export interface Run {
   readonly finishedAt: string | null;
 }
 
+/** A role the source uses that the target lacks. */
+export type MissingRoles = 'create' | 'warn';
+
 export interface StartRunRequest {
   readonly sourceId: string;
   readonly targetId: string;
   readonly databases: readonly { source: string; target: string }[];
   readonly replaceExisting: boolean;
+  readonly copyPermissions: boolean;
+  readonly missingRoles: MissingRoles;
 }
 
 export function isActiveRun(status: RunStatus): boolean {

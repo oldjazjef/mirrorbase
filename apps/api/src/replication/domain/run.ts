@@ -17,6 +17,10 @@ export const DATABASE_STATUSES = [
 ] as const;
 export type DatabaseStatus = (typeof DATABASE_STATUSES)[number];
 
+export const MISSING_ROLE_MODES = ['create', 'warn'] as const;
+/** A role the source uses that the target lacks: create it (no login) or only warn. */
+export type MissingRoles = (typeof MISSING_ROLE_MODES)[number];
+
 /** How the data travels - see `planTransfer` in @mirrorbase/db-plugin. */
 export type RunStrategy = 'native' | 'interchange';
 
@@ -45,6 +49,8 @@ export interface Run {
   readonly targetPluginId: string;
   readonly strategy: RunStrategy;
   readonly replaceExisting: boolean;
+  readonly copyPermissions: boolean;
+  readonly missingRoles: MissingRoles;
   readonly databases: readonly RunDatabase[];
   readonly error: string | null;
   readonly createdAt: string;
@@ -61,6 +67,8 @@ export interface NewRun {
   readonly targetPluginId: string;
   readonly strategy: RunStrategy;
   readonly replaceExisting: boolean;
+  readonly copyPermissions: boolean;
+  readonly missingRoles: MissingRoles;
   readonly databases: readonly RunDatabase[];
 }
 

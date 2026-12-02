@@ -1,4 +1,5 @@
-import { statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import {
   type DatabasePlugin,
   type DockerContainer,
@@ -22,6 +23,15 @@ import {
   pgTarget,
 } from './client';
 import { discoverPostgres } from './discovery';
+import {
+  createRoleStatements,
+  databaseStatements,
+  membershipStatements,
+  PERMISSIONS_SUFFIX,
+  type PermissionSnapshot,
+  parseSnapshot,
+  SNAPSHOT_SQL,
+} from './permissions';
 import { assertSafeDatabaseName, quoteIdent, quoteLiteral } from './sql';
 
 export const POSTGRES_DUMP_FORMAT = 'postgres-plain-sql@1';
@@ -85,6 +95,7 @@ export const postgresPlugin: DatabasePlugin = {
     canBeTarget: true,
     multipleDatabases: true,
     dockerDiscovery: true,
+    permissions: true,
   },
   connectionFields: FIELDS,
   dumpFormat: POSTGRES_DUMP_FORMAT,
@@ -135,8 +146,8 @@ export const postgresPlugin: DatabasePlugin = {
       'pg_dump',
       request.database,
       [
-        '--no-owner',
-        '--no-acl',
+        // Owners and grants stay in the dump when the run copies permissions.
+        ...(request.copyPermissions ? [] : ['--no-owner', '--no-acl']),
         '--encoding=UTF8',
         '-f',
         client.toolPath(request.outputDir, fileName),
@@ -161,6 +172,21 @@ export const postgresPlugin: DatabasePlugin = {
       client.mode === 'docker'
         ? `${request.outputDir.replace(/[\\/]+$/, '')}${host.platform === 'win32' ? '\\' : '/'}${fileName}`
         : file;
+    if (request.copyPermissions) {
+      const snapshot = await scalar(client, request.database, SNAPSHOT_SQL);
+      if (!snapshot.ok) {
+        throw new PluginError(
+          'dumpFailed',
+          `Could not read the permissions: ${snapshot.error}`,
+        );
+      }
+      const parsed = parseSnapshot(snapshot.out);
+      writeFileSync(hostFile + PERMISSIONS_SUFFIX, JSON.stringify(parsed));
+      host.log(
+        'info',
+        `Permissions of ${request.database}: ${parsed.roles.length} role(s), ${parsed.memberships.length} membership(s)`,
+      );
+    }
     return {
       database: request.database,
       file: hostFile,
@@ -226,6 +252,34 @@ export const postgresPlugin: DatabasePlugin = {
 
     const directory = dirOf(request.artifact.file);
     const fileName = request.artifact.file.slice(directory.length + 1);
+    const permissionsFile = request.artifact.file + PERMISSIONS_SUFFIX;
+    let snapshot: PermissionSnapshot | undefined;
+    let available = new Set<string>();
+    let extraWarnings = 0;
+    if (request.copyPermissions) {
+      if (existsSync(permissionsFile)) {
+        snapshot = parseSnapshot(readFileSync(permissionsFile, 'utf8'));
+      } else {
+        host.log(
+          'warn',
+          'The dump carries no permissions: owners and grants are not copied',
+        );
+        extraWarnings += 1;
+      }
+    }
+    if (snapshot) {
+      const prepared = await prepareRoles(
+        host,
+        client,
+        target.maintenanceDb,
+        directory,
+        fileName,
+        snapshot,
+        request.missingRoles ?? 'create',
+      );
+      available = prepared.available;
+      extraWarnings += prepared.warnings;
+    }
     host.log('info', `Restoring ${name} (psql, ${client.mode})`);
     const result = await client.run(
       'psql',
@@ -246,13 +300,124 @@ export const postgresPlugin: DatabasePlugin = {
         firstLine(result.stderr) || 'psql failed',
       );
     }
-    return { warnings: errors.length };
+    if (snapshot) {
+      extraWarnings += await runScript(
+        host,
+        client,
+        target.maintenanceDb,
+        directory,
+        `${fileName}.database.sql`,
+        databaseStatements(name, snapshot, available),
+      );
+    }
+    if (request.copyPermissions) await rm(permissionsFile, { force: true });
+    return { warnings: errors.length + extraWarnings };
   },
 
   discoverDocker(containers: readonly DockerContainer[]) {
     return discoverPostgres(containers);
   },
 };
+
+/**
+ * Runs statements through psql from a file next to the dump (the same way the dump is loaded, so
+ * it works locally and in Docker). Errors are warnings: a grant that fails must not undo a copy.
+ */
+async function runScript(
+  host: HostContext,
+  client: PgClient,
+  database: string,
+  directory: string,
+  fileName: string,
+  statements: readonly string[],
+): Promise<number> {
+  if (statements.length === 0) return 0;
+  const separator = host.platform === 'win32' ? '\\' : '/';
+  const path = `${directory.replace(/[\\/]+$/, '')}${separator}${fileName}`;
+  writeFileSync(path, `${statements.join('\n')}\n`);
+  try {
+    const result = await client.run(
+      'psql',
+      database,
+      ['-X', '-q', '-f', client.toolPath(directory, fileName)],
+      { mountDir: directory, timeoutMs: QUERY_TIMEOUT_MS },
+    );
+    const unavailable = clientUnavailable(result, client.mode);
+    if (unavailable) throw unavailable;
+    const errors = errorLines(result.stderr);
+    for (const line of errors) host.log('warn', line);
+    return errors.length;
+  } finally {
+    await rm(path, { force: true });
+  }
+}
+
+/**
+ * Makes the roles of the source exist on the target (or says which are missing), and restores the
+ * memberships between them. Roles are created without login and without password.
+ */
+async function prepareRoles(
+  host: HostContext,
+  client: PgClient,
+  maintenanceDb: string,
+  directory: string,
+  dumpName: string,
+  snapshot: PermissionSnapshot,
+  mode: 'create' | 'warn',
+): Promise<{ available: Set<string>; warnings: number }> {
+  const available = new Set<string>();
+  let warnings = 0;
+  if (snapshot.roles.length === 0) return { available, warnings };
+  const existing = await scalar(
+    client,
+    maintenanceDb,
+    `SELECT rolname FROM pg_roles WHERE rolname IN (${snapshot.roles.map(quoteLiteral).join(', ')})`,
+  );
+  if (!existing.ok) throw new PluginError('restoreFailed', existing.error);
+  for (const role of existing.out.split(/\r?\n/)) {
+    if (role.length > 0) available.add(role);
+  }
+  const missing = snapshot.roles.filter((role) => !available.has(role));
+  if (missing.length > 0 && mode === 'create') {
+    host.log(
+      'info',
+      `Creating ${missing.length} missing role(s) without login: ${missing.join(', ')}`,
+    );
+    warnings += await runScript(
+      host,
+      client,
+      maintenanceDb,
+      directory,
+      `${dumpName}.roles.sql`,
+      createRoleStatements(missing),
+    );
+    const created = await scalar(
+      client,
+      maintenanceDb,
+      `SELECT rolname FROM pg_roles WHERE rolname IN (${missing.map(quoteLiteral).join(', ')})`,
+    );
+    for (const role of created.out.split(/\r?\n/)) {
+      if (role.length > 0) available.add(role);
+    }
+  }
+  const stillMissing = snapshot.roles.filter((role) => !available.has(role));
+  if (stillMissing.length > 0) {
+    host.log(
+      'warn',
+      `Roles missing on the target, their permissions are not copied: ${stillMissing.join(', ')}`,
+    );
+    warnings += stillMissing.length;
+  }
+  warnings += await runScript(
+    host,
+    client,
+    maintenanceDb,
+    directory,
+    `${dumpName}.members.sql`,
+    membershipStatements(snapshot.memberships, available),
+  );
+  return { available, warnings };
+}
 
 function dirOf(file: string): string {
   const index = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));

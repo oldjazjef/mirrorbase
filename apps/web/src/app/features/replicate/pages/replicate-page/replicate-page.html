@@ -237,6 +237,43 @@
         >
       </span>
     </label>
+    @if (service.permissionsSupported()) {
+    <label class="flex items-start gap-2 text-sm">
+      <input
+        type="checkbox"
+        class="mt-1"
+        [checked]="service.copyPermissions()"
+        [disabled]="service.runActive()"
+        (change)="service.copyPermissions.set($any($event.target).checked)"
+      />
+      <span>
+        {{ 'replicate.copyPermissions' | translate }}
+        <span class="text-muted-foreground block text-xs"
+          >{{ 'replicate.copyPermissionsHint' | translate }}</span
+        >
+      </span>
+    </label>
+    @if (service.copyPermissions()) {
+    <div class="flex flex-col gap-1.5 pl-6">
+      <label hlmLabel for="mb-missing-roles"
+        >{{ 'replicate.missingRoles' | translate }}</label
+      >
+      <select
+        hlmInput
+        id="mb-missing-roles"
+        [value]="service.missingRoles()"
+        [disabled]="service.runActive()"
+        (change)="service.missingRoles.set($any($event.target).value)"
+      >
+        <option value="create" [selected]="service.missingRoles() === 'create'">
+          {{ 'replicate.missingRolesCreate' | translate }}
+        </option>
+        <option value="warn" [selected]="service.missingRoles() === 'warn'">
+          {{ 'replicate.missingRolesWarn' | translate }}
+        </option>
+      </select>
+    </div>
+    } }
     <div class="flex flex-wrap items-center gap-3">
       <button
         hlmBtn

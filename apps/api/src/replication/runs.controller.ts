@@ -55,6 +55,8 @@ export class RunsController {
         dto.targetId,
         dto.databases,
         dto.replaceExisting,
+        dto.copyPermissions ?? true,
+        dto.missingRoles ?? 'create',
       ),
     );
     return RunDto.from(run);

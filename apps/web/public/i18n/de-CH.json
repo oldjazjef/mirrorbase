@@ -260,6 +260,11 @@
     "startButton": "{{count}} Datenbank(en) kopieren",
     "replaceExisting": "Datenbanken ersetzen, die auf dem Ziel schon existieren",
     "replaceHint": "Ohne diese Option wird eine bereits vorhandene Datenbank mit einem Fehler übersprungen.",
+    "copyPermissions": "Berechtigungen kopieren (Besitzer, Grants, Rollenmitgliedschaften)",
+    "copyPermissionsHint": "Das Ziel verhält sich dann für jeden Benutzer wie die Quelle. Passwörter werden nie kopiert.",
+    "missingRoles": "Eine Rolle der Quelle fehlt auf dem Ziel",
+    "missingRolesCreate": "Anlegen (ohne Login, ohne Passwort)",
+    "missingRolesWarn": "Nur warnen, ihre Berechtigungen nicht kopieren",
     "viewLog": "Protokoll ansehen",
     "startFailed": "Der Lauf konnte nicht gestartet werden",
     "cancelFailed": "Der Lauf konnte nicht abgebrochen werden",
@@ -459,7 +464,8 @@
         },
         "tips": {
           "sameType": "Quelle und Ziel müssen dieselbe Art Datenbank sein (PostgreSQL oder SQLite, lokal oder in Docker).",
-          "overwrite": "Kreuze «Datenbanken ersetzen, die auf dem Ziel schon existieren» nur an, wenn das Ziel ersetzt werden soll."
+          "overwrite": "Kreuze «Datenbanken ersetzen, die auf dem Ziel schon existieren» nur an, wenn das Ziel ersetzt werden soll.",
+          "permissions": "«Berechtigungen kopieren» bringt Besitzer, Grants und Rollenmitgliedschaften aufs Ziel (PostgreSQL). Eine dort fehlende Rolle wird ohne Login und Passwort angelegt oder nur gemeldet, wie du es wählst."
         }
       },
       "docker": {

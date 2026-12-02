@@ -89,6 +89,10 @@ model Run {
   /// `native` today; `interchange` once cross-engine copies exist.
   strategy           String
   replaceExisting    Boolean   @default(false) @map("replace_existing")
+  /// Owners, grants and role memberships travel with the data.
+  copyPermissions    Boolean   @default(true) @map("copy_permissions")
+  /// `create` (no login, no password) or `warn`: a role the target lacks.
+  missingRoles       String    @default("create") @map("missing_roles")
   /// JSON array: [{ source, target, status, bytes, warnings, error }].
   databases          String    @default("[]")
   error              String?

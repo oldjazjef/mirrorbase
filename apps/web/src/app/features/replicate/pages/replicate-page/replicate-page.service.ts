@@ -13,6 +13,7 @@ import {
   type Connection,
   type DockerDatabase,
   isActiveRun,
+  type MissingRoles,
   type Plugin,
   type Run,
   type TransferPlan,
@@ -75,6 +76,14 @@ export class ReplicatePageService {
   readonly loadErrorCode = signal<string | null>(null);
   readonly databases = signal<readonly DatabaseChoice[]>([]);
   readonly replaceExisting = signal(false);
+  readonly copyPermissions = signal(true);
+  readonly missingRoles = signal<MissingRoles>('create');
+  /** Both sides can carry owners and grants (PostgreSQL today); otherwise the option is hidden. */
+  readonly permissionsSupported = computed(
+    () =>
+      this.sourcePlugin()?.capabilities.permissions === true &&
+      this.targetPlugin()?.capabilities.permissions === true,
+  );
   readonly plan = signal<TransferPlan | null>(null);
   readonly confirmOpen = signal(false);
 
@@ -275,6 +284,8 @@ export class ReplicatePageService {
           target: this.namesMatter() ? d.target.trim() : d.name,
         })),
         replaceExisting: this.replaceExisting(),
+        copyPermissions: this.permissionsSupported() && this.copyPermissions(),
+        missingRoles: this.missingRoles(),
       };
       return this.runs.start(body);
     },

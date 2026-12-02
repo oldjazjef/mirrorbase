@@ -199,6 +199,7 @@ export const postgresDockerPlugin: DatabasePlugin = {
     canBeTarget: true,
     multipleDatabases: true,
     dockerDiscovery: false,
+    permissions: true,
   },
   connectionFields: FIELDS,
   dumpFormat: postgresPlugin.dumpFormat,

@@ -153,6 +153,8 @@ describe('persistence (SQLite, real migrations)', () => {
         targetPluginId: 'postgres',
         strategy: 'native',
         replaceExisting: true,
+        copyPermissions: false,
+        missingRoles: 'warn',
         databases: [
           {
             source: 'shop',
@@ -172,6 +174,8 @@ describe('persistence (SQLite, real migrations)', () => {
       expect(run).toMatchObject({
         status: 'queued',
         replaceExisting: true,
+        copyPermissions: false,
+        missingRoles: 'warn',
         startedAt: null,
       });
       const updated = (await runs.update(run.id, {
@@ -245,6 +249,8 @@ describe('persistence (SQLite, real migrations)', () => {
         targetPluginId: 'postgres',
         strategy: 'native',
         replaceExisting: false,
+        copyPermissions: true,
+        missingRoles: 'create',
         databases: [],
       });
       await logs.append([
@@ -305,6 +311,8 @@ describe('persistence (SQLite, real migrations)', () => {
         targetPluginId: 'postgres',
         strategy: 'native',
         replaceExisting: false,
+        copyPermissions: true,
+        missingRoles: 'create',
         databases: [],
       });
       await logs.append([{ runId: run.id, level: 'info', message: 'x' }]);
